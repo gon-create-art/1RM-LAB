@@ -11,8 +11,8 @@ document.addEventListener('click', e => {
   const t = e.target, c = s => t.closest(s);
 
   // En-tête
-  if (c('#lk')) { lock(); return; }
-  if (c('#sy')) { pull(); return; }
+  if (c('#lk')) { logout(); return; }
+  if (c('#sy')) { sync(true); return; }
   if (c('#th')) {
     const d = document.documentElement;
     const cu = d.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
@@ -24,12 +24,13 @@ document.addEventListener('click', e => {
   // Fermeture de la fiche
   if (t.dataset.x) { $('#ov').innerHTML = ''; if (S.v === 'h') lst(); return; }
 
-  // Profil / onglet
-  const u = c('[data-u]'); if (u) { S.u = u.dataset.u; save(); R(); pull(1); return; }
-  const v = c('[data-v]'); if (v) { S.v = v.dataset.v; save(); R(); window.scrollTo(0, 0); return; }
+  // Profil / onglet : affichage instantané depuis les données locales, sans appel réseau
+  const u = c('[data-u]'); if (u) { S.u = u.dataset.u; save(); R(); return; }
+  const v = c('[data-v]');
+  if (v) { S.v = v.dataset.v; if (S.v === 'h') closeGroups(); save(); R(); window.scrollTo(0, 0); return; }
 
   // Toute modification est refusée hors de son propre profil
-  if (!canEdit() && c('[data-pd],[data-go],[data-t],[data-rm],#fin,[data-del],#sv')) return;
+  if (!canEdit() && c('[data-pd],[data-go],[data-t],[data-rm],#fin,[data-del],[data-ed],#ca,#sv')) return;
 
   // Planning
   const pd = c('[data-pd]');
@@ -59,25 +60,48 @@ document.addEventListener('click', e => {
   if (tm) { if (tm.dataset.tm === '30') TR += 30; else { clearInterval(TI); $('#tm').hidden = true; } return; }
   if (c('#fin')) { S.s[S.u] = { ex: [], d: {} }; save(); R(); tip('Séance terminée, bravo ! 💪'); return; }
 
-  // Exercices
+  // Exercices : catégorie, groupes repliables, fiche
+  const k = c('[data-k]'); if (k) { S.k = k.dataset.k; closeGroups(); save(); R(); return; }
+  const g = c('[data-g]'); if (g) { toggleGroup(g.dataset.g); return; }
   const r = c('.row'); if (r) { sheet(+r.dataset.i); return; }
-  const dl = c('[data-del]'); if (dl) { L().splice(+dl.dataset.del, 1); save(); hist(); return; }
+  const dl = c('[data-del]');
+  if (dl) {
+    const id = dl.dataset.del;
+    if (ED === id) editEnd();
+    act({ op: 'delete', u: S.u, id });
+    hist();
+    return;
+  }
+  const ed = c('[data-ed]'); if (ed) { editStart(ed.dataset.ed); return; }
+  if (c('#ca')) { editEnd(); return; }
   if (c('#sv')) {
-    const w = +$('#w').value, r = +$('#r').value;
-    if (!(w > 0 && r >= 1 && r <= 12)) { calc(); return; }
-    const pb = best(A[cur].n), pr = pb > 0 && est(w, r) > pb + .05;
-    L().push({ d: today(), e: A[cur].n, w, r });
-    save(); hist(); push(A[cur].n, w, r);
-    const b = $('#sv');
-    b.textContent = pr ? '🏆 Nouveau record !' : 'Enregistré ✓';
-    setTimeout(() => { if ($('#sv')) $('#sv').textContent = 'Enregistrer la série'; }, pr ? 2500 : 1200);
+    const a = A[cur], n = a.n, w = inW(), r = inR(), d = $('#dt').value;
+    if (!okv(a.c, w, r)) { calc(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { tip('Choisis une date valide.'); return; }
+    const fl = (m, ms) => {
+      $('#sv').textContent = m;
+      setTimeout(() => { if ($('#sv') && !ED) $('#sv').textContent = 'Enregistrer la série'; }, ms);
+    };
+    if (ED) {
+      const id = ED;
+      editEnd();
+      if (!L().some(o => o.id === id)) { tip('Cette série n’existe plus.'); return; }
+      act({ op: 'update', u: S.u, id, d, w, r });
+      hist();
+      fl('Modifié ✓', 1200);
+    } else {
+      const pb = best(n), pr = pb > 0 && val({ w, r }, a.c) > pb + .05;
+      act({ op: 'add', u: S.u, s: { id: uid(), d, e: n, w, r } });
+      hist();
+      fl(pr ? '🏆 Nouveau record !' : 'Enregistré ✓', pr ? 2500 : 1200);
+    }
   }
 });
 
 document.addEventListener('input', e => {
   const i = e.target.id;
   if (i === 'w' || i === 'r') calc();
-  if (i === 'q') { q = e.target.value; lst(); }
+  if (i === 'q') { q = e.target.value; SCL.clear(); lst(); }
 });
 
 document.addEventListener('change', e => {
@@ -97,15 +121,15 @@ document.addEventListener('change', e => {
   }
 });
 
-// Verrouillage
-let HT = 0;
+// Connexion
 document.addEventListener('submit', e => { e.preventDefault(); unlock($('#gp').value); });
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) HT = Date.now();
-  else if (KEY && Date.now() - HT > 300000) lock();  // reverrouille après 5 min en arrière-plan
-});
 
-// Démarrage
+// Démarrage : session encore valide → on entre directement, sinon écran de mot de passe
 if (S.t) document.documentElement.dataset.theme = S.t;
-if (CFG.PASSWORD) unlock(CFG.PASSWORD);
-else setTimeout(() => $('#gp').focus(), 50);
+rebuildCatalog();  // catalogue du dernier sync (S.cat), sinon catalogue de secours
+if (hasSession()) enter();
+else {
+  if (S.tk) clearSession();  // jeton expiré
+  if (CFG.PASSWORD) unlock(CFG.PASSWORD);
+  else setTimeout(() => $('#gp').focus(), 50);
+}

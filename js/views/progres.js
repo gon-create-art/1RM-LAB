@@ -1,27 +1,28 @@
 // Onglet « Progrès » : courbe, statistiques et tableau mois par mois.
+// Unité selon l'exercice : 1RM (kg), max de reps ou durée max. TOTAL = exercices « Avec charge ».
 
 function prog() {
+  const c = S.p === 'TOTAL' ? 'charge' : kind(S.p);
   const mm = series(S.p), ms = months(), v = ms.map(k => mm[k]).filter(x => x != null);
+  const sg = x => (x > 0 ? '+' : '') + fmt(x, c);
 
-  let o = `<select id="ps"><option value="TOTAL"${S.p === 'TOTAL' ? ' selected' : ''}>TOTAL (tous les exercices)</option>`;
-  for (const g in G) o += `<optgroup label="${g}">` + G[g].map(n => `<option${n === S.p ? ' selected' : ''}>${n}</option>`).join('') + '</optgroup>';
-  o += '</select>';
+  let o = `<select id="ps"><option value="TOTAL"${S.p === 'TOTAL' ? ' selected' : ''}>TOTAL (exercices avec charge)</option>${opts(S.p)}</select>`;
 
   const evo = v.length > 1 ? v[v.length - 1] - v[0] : 0;
-  o += `<div class="card">${chart(mm, ms)}</div><div class="st">`
-    + `<div><b>${v.length ? f(Math.max(...v)) : '—'}</b><span>Meilleur (kg)</span></div>`
-    + `<div><b>${v.length ? f(v[v.length - 1]) : '—'}</b><span>Dernier (kg)</span></div>`
-    + `<div><b class="${evo > 0 ? 'up' : evo < 0 ? 'dn' : ''}">${evo > 0 ? '+' : ''}${f(evo)}</b><span>Évolution (kg)</span></div></div>`;
+  o += `<div class="card">${chart(mm, ms, c)}</div><div class="st">`
+    + `<div><b>${v.length ? fmt(Math.max(...v), c) : '—'}</b><span>Meilleur</span></div>`
+    + `<div><b>${v.length ? fmt(v[v.length - 1], c) : '—'}</b><span>Dernier</span></div>`
+    + `<div><b class="${evo > 0 ? 'up' : evo < 0 ? 'dn' : ''}">${sg(evo)}</b><span>Évolution</span></div></div>`;
 
   let prev = null;
   const rows = ms.map(k => {
     const x = mm[k];
     let d = '';
     if (x != null) {
-      if (prev != null) { const e = x - prev; d = `<small class="${e >= 0 ? 'up' : 'dn'}"> ${e >= 0 ? '+' : ''}${f(e)}</small>`; }
+      if (prev != null) { const e = x - prev; d = `<small class="${e >= 0 ? 'up' : 'dn'}"> ${e >= 0 ? '+' : ''}${fmt(e, c)}</small>`; }
       prev = x;
     }
-    return `<div class="mr"><span>${ml(k)}</span><span>${x != null ? '<b>' + f(x) + ' kg</b>' + d : '<span class="mu">—</span>'}</span></div>`;
+    return `<div class="mr"><span>${ml(k)}</span><span>${x != null ? '<b>' + fmt(x, c) + '</b>' + d : '<span class="mu">—</span>'}</span></div>`;
   });
   return o + '<h3>Mois par mois</h3>' + rows.reverse().join('');
 }

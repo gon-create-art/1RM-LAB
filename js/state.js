@@ -3,7 +3,10 @@
 //   S.l  séries par profil : { PROFIL: [{ id, d: 'AAAA-MM-JJ', e: exercice, w: poids, r: reps }] }, triées par date
 //   S.p  exercice affiché dans Progrès   S.s séance en cours   S.pl planning de la semaine
 //   S.q  opérations pas encore envoyées au Sheet : { op: 'add'|'update'|'delete', u, … } (voir js/sync.js)
-//   S.t  thème   S.k catégorie affichée dans Exercices (charge, reps, duree)
+//   S.rej opérations refusées par le Sheet, avec l'erreur reçue (err) : la série reste affichée,
+//        marquée « non synchronisée » ; nouvel essai par le bouton ⇅ ou en modifiant la série
+//   S.t  thème   S.k catégorie affichée (charge, reps, duree), commune aux 4 onglets
+//   S.pd jour choisi dans Planning (0 = lundi)
 //   S.cat catalogue reçu du Sheet (onglet EXERCICES) : [{ n, g, c }]
 //   S.tk jeton de session   S.tkExp son expiration (ms)   S.me profil de la session
 
@@ -15,9 +18,10 @@ S.v = S.v || 'h';
 S.p = S.p || 'Squat';
 S.k = ['charge', 'reps', 'duree'].indexOf(S.k) >= 0 ? S.k : 'charge';
 S.q = Array.isArray(S.q) ? S.q : [];
+S.rej = Array.isArray(S.rej) ? S.rej : [];
+S.pd = S.pd >= 0 && S.pd <= 6 ? S.pd : (new Date().getDay() + 6) % 7;
 delete S.h;  // ancien hash du mot de passe : plus jamais stocké
 
-let q = '';   // texte de recherche
 let cur = 0;  // index (dans A) de l'exercice ouvert
 
 const $ = s => document.querySelector(s);
@@ -67,4 +71,6 @@ const f = x => (+x).toLocaleString('fr-FR', { maximumFractionDigits: 1 });
 const p2 = n => String(n).padStart(2, '0');
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
 const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+// Nom d'exercice comparé sans accents, casse, espaces multiples ni partie entre parenthèses
+const alias = s => norm(String(s).replace(/\([^)]*\)/g, ' ')).replace(/\s+/g, ' ').trim();
 const ml = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, 1).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });

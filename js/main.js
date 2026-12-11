@@ -4,7 +4,6 @@ function R() {
   $('#us').innerHTML = U.map(u => `<button class="chip${u === S.u ? ' on' : ''}" data-u="${u}">${u}${u === ME ? ' ✎' : ''}</button>`).join('');
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === S.v));
   $('#m').innerHTML = S.v === 'h' ? home() : S.v === 's' ? seance() : S.v === 'l' ? planning() : prog();
-  if (S.v === 'h') lst();
 }
 
 document.addEventListener('click', e => {
@@ -26,8 +25,14 @@ document.addEventListener('click', e => {
 
   // Profil / onglet : affichage instantané depuis les données locales, sans appel réseau
   const u = c('[data-u]'); if (u) { S.u = u.dataset.u; save(); R(); return; }
-  const v = c('[data-v]');
-  if (v) { S.v = v.dataset.v; if (S.v === 'h') closeGroups(); save(); R(); window.scrollTo(0, 0); return; }
+  const v = c('[data-v]'); if (v) { S.v = v.dataset.v; save(); R(); window.scrollTo(0, 0); return; }
+
+  // Navigateur d'exercices (4 onglets) : catégorie, groupes, ligne, TOTAL (Progrès)
+  const k = c('[data-k]'); if (k) { S.k = k.dataset.k; save(); R(); return; }
+  const g = c('[data-g]'); if (g) { toggleGroup(g.dataset.g); return; }
+  const b = c('[data-b]'); if (b) { brPick(+b.dataset.b); return; }
+  if (c('[data-tot]')) { S.p = 'TOTAL'; save(); R(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const dy = c('[data-dy]'); if (dy) { S.pd = +dy.dataset.dy; save(); R(); return; }
 
   // Toute modification est refusée hors de son propre profil
   if (!canEdit() && c('[data-pd],[data-go],[data-t],[data-rm],#fin,[data-del],[data-ed],#ca,#sv')) return;
@@ -60,10 +65,7 @@ document.addEventListener('click', e => {
   if (tm) { if (tm.dataset.tm === '30') TR += 30; else { clearInterval(TI); $('#tm').hidden = true; } return; }
   if (c('#fin')) { S.s[S.u] = { ex: [], d: {} }; save(); R(); tip('Séance terminée, bravo ! 💪'); return; }
 
-  // Exercices : catégorie, groupes repliables, fiche
-  const k = c('[data-k]'); if (k) { S.k = k.dataset.k; closeGroups(); save(); R(); return; }
-  const g = c('[data-g]'); if (g) { toggleGroup(g.dataset.g); return; }
-  const r = c('.row'); if (r) { sheet(+r.dataset.i); return; }
+  // Fiche d'un exercice
   const dl = c('[data-del]');
   if (dl) {
     const id = dl.dataset.del;
@@ -101,24 +103,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const i = e.target.id;
   if (i === 'w' || i === 'r') calc();
-  if (i === 'q') { q = e.target.value; SCL.clear(); lst(); }
-});
-
-document.addEventListener('change', e => {
-  const i = e.target.id, val = e.target.value;
-  if (!canEdit() && (e.target.dataset.pa !== undefined || i === 'sa')) return;
-  if (e.target.dataset.pa !== undefined && val) {
-    const d = e.target.dataset.pa, pl = (S.pl = S.pl || {})[S.u] = S.pl[S.u] || {};
-    (pl[d] = pl[d] || []).push(val);
-    save(); R();
-    return;
-  }
-  if (i === 'ps') { S.p = val; save(); R(); }
-  if (i === 'sa' && val) {
-    const s = (S.s = S.s || {})[S.u] = S.s[S.u] || { ex: [], d: {} };
-    if (s.ex.indexOf(val) < 0) s.ex.push(val);
-    save(); R();
-  }
+  if (i === 'q') brSearch(e.target.value);  // seule la liste est re-rendue : le champ garde le focus
 });
 
 // Connexion

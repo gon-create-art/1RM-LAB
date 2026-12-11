@@ -3,7 +3,7 @@
 //   CAT0 : catalogue de secours [{ n, g, c }], utilisé tant que le Sheet n'a rien envoyé.
 //          Le vrai catalogue vient de l'onglet EXERCICES du Sheet (S.cat, reçu à chaque sync).
 //   A    : catalogue en cours [{ n: nom, g: groupe, c: 'charge' | 'reps' | 'duree' }] (ordre du Sheet)
-//   G    : { groupe: [noms] }     AN : { nom: entrée de A }
+//   G    : { groupe: [noms] }     AN : { nom: entrée de A }     ANA : { alias(nom): entrée de A }
 //   Reconstruits par rebuildCatalog() au démarrage et après chaque sync.
 
 const U = ['DYLAN', 'ION', 'KEVIN', 'SAMUEL'];
@@ -28,7 +28,7 @@ const CAT0 = (() => {
   return l;
 })();
 
-let A = [], G = {}, AN = {};
+let A = [], G = {}, AN = {}, ANA = {};
 
 // Catégorie écrite dans le Sheet (« Charge », « Sans poids », « Durée ») → code interne
 function catKey(c) {
@@ -39,16 +39,17 @@ function catKey(c) {
 // Reconstruit A, G et AN depuis S.cat (catalogue du Sheet) ou, à défaut, CAT0
 function rebuildCatalog() {
   const src = Array.isArray(S.cat) && S.cat.length ? S.cat : CAT0;
-  const nA = [], nG = {}, nAN = {};
+  const nA = [], nG = {}, nAN = {}, nANA = {};
   src.forEach(x => {
     const n = String(x.n || '').trim();
     if (!n || nAN[n]) return;  // ligne vide ou doublon : on garde la première
     const a = { n, g: String(x.g || '').trim() || 'Autres', c: catKey(x.c) };
     nA.push(a);
     nAN[n] = a;
+    if (!nANA[alias(n)]) nANA[alias(n)] = a;
     (nG[a.g] = nG[a.g] || []).push(n);
   });
-  A = nA; G = nG; AN = nAN;
+  A = nA; G = nG; AN = nAN; ANA = nANA;
 }
 
 // Groupes d'une catégorie, dans l'ordre du catalogue : [[groupe, [{ n, g, c, i: index dans A }]]]
@@ -60,10 +61,4 @@ function grp(k) {
     m.get(a.g).push(Object.assign({ i }, a));
   });
   return [...m];
-}
-
-// <optgroup> par catégorie puis par groupe (« Avec charge · Jambes »…), pour les listes déroulantes
-function opts(sel) {
-  return CATS.map(([k, lb]) => grp(k).map(([g, l]) => `<optgroup label="${esc(lb + ' · ' + g)}">`
-    + l.map(a => `<option${a.n === sel ? ' selected' : ''}>${esc(a.n)}</option>`).join('') + '</optgroup>').join('')).join('');
 }

@@ -1,44 +1,15 @@
-// Onglet « Exercices » : total, recherche, liste, fiche d'un exercice (calcul + historique).
+// Onglet « Exercices » : bandeau, navigateur d'exercices, fiche d'un exercice (calcul + historique).
 
 let ED = null;  // id de la série en cours de modification dans la fiche (null = nouvelle série)
 
-// Groupes ouverts (aucun à chaque ouverture de l'onglet) ; pendant une recherche, les groupes qui
-// ont un résultat sont ouverts, sauf ceux refermés à la main (SCL, vidé à chaque frappe).
-const OPN = new Set(), SCL = new Set();
-const closeGroups = () => { OPN.clear(); SCL.clear(); };
-
+// Bandeau (total 1RM ou « X exercices suivis sur Y ») + navigateur d'exercices (js/browser.js)
 function home() {
   const k = S.k, l = A.filter(a => a.c === k), nb = l.filter(a => best(a.n) > 0).length;
   const sv = `${nb} exercice${nb > 1 ? 's' : ''} suivi${nb > 1 ? 's' : ''} sur ${l.length}`, ro = canEdit() ? '' : ' · 👁 lecture seule';
-  return `<div class="seg" role="tablist">${CATS.map(([c, lb]) => `<button data-k="${c}" role="tab" aria-selected="${c === k}"${c === k ? ' class="on"' : ''}>${lb}</button>`).join('')}</div>`
-    + (k === 'charge'
-      ? `<section class="hero"><span class="mu">Total 1RM · ${S.u}${ro}</span><b>${f(total())} <small>kg</small></b><span class="mu">${sv}</span></section>`
-      : `<section class="hero"><span class="mu">${CATL[k]} · ${S.u}${ro}</span><b class="sv">${sv}</b></section>`)
-    + `<input id="q" class="sr" placeholder="Rechercher un exercice…" value="${esc(q)}"><div id="lst"></div>`;
-}
-
-// Liste de la catégorie choisie : un bloc repliable par groupe
-function lst() {
-  const qq = norm(q.trim());
-  let h = '';
-  grp(S.k).forEach(([g, l]) => {
-    const r = qq ? l.filter(a => norm(a.n).includes(qq)) : l;
-    if (!r.length) return;
-    const nb = l.filter(a => best(a.n) > 0).length, op = qq ? !SCL.has(g) : OPN.has(g);
-    h += `<button class="gp${op ? ' op' : ''}" data-g="${esc(g)}" aria-expanded="${op}"><span><i>${op ? '▾' : '▸'}</i>${esc(g)}</span><em>${nb} suivi${nb > 1 ? 's' : ''}</em></button>`;
-    if (op) h += '<div class="gb">' + r.map(a => {
-      const b = best(a.n);
-      return `<button class="row" data-i="${a.i}"><span>${esc(a.n)}</span><em>${b ? fmt(b, a.c) : '—'}</em></button>`;
-    }).join('') + '</div>';
-  });
-  $('#lst').innerHTML = h || '<p class="mu">Aucun résultat.</p>';
-}
-
-// Ouvre / ferme un groupe
-function toggleGroup(g) {
-  const s = q.trim() ? SCL : OPN;
-  if (s.has(g)) s.delete(g); else s.add(g);
-  lst();
+  return (k === 'charge'
+    ? `<section class="hero"><span class="mu">Total 1RM · ${S.u}${ro}</span><b>${f(total())} <small>kg</small></b><span class="mu">${sv}</span></section>`
+    : `<section class="hero"><span class="mu">${CATL[k]} · ${S.u}${ro}</span><b class="sv">${sv}</b></section>`)
+    + browser('h');
 }
 
 // Ouvre la fiche (panneau du bas) de l'exercice A[i] ; champs selon la catégorie
@@ -100,6 +71,8 @@ function editStart(id) {
   const o = L().find(x => x.id === id);
   if (!o) return;
   ED = id;
+  const e = nsErr(S.u, id);
+  if (e) tip(e);  // série refusée : rappel de l'erreur du Sheet
   if ($('#w')) $('#w').value = o.w;
   $('#r').value = o.r;
   $('#dt').value = o.d;
@@ -120,10 +93,11 @@ function editEnd() {
 function hist() {
   const n = A[cur].n, c = A[cur].c, ed = canEdit();
   const rows = L().filter(o => o.e === n).reverse().slice(0, 8);
+  const ns = o => { const e = nsErr(S.u, o.id); return e ? `<small class="ns" title="${esc(e)}">⚠ non synchronisée</small>` : ''; };
   const v = o => c === 'charge' ? `<span>${f(o.w)} × ${o.r}</span><b>${f(est(o.w, o.r))} kg</b>` : `<span></span><b>${fmt(o.r, c)}</b>`;
   $('#hi').innerHTML = rows.length
     ? rows.map(o => `<div class="hr${ed ? ' ed' : ''}${o.id === ED ? ' on' : ''}"${ed ? ` data-ed="${o.id}" title="Modifier"` : ''}>`
-      + `<span>${new Date(o.d + 'T12:00:00').toLocaleDateString('fr-FR')}</span>${v(o)}`
+      + `<span>${new Date(o.d + 'T12:00:00').toLocaleDateString('fr-FR')}${ns(o)}</span>${v(o)}`
       + (ed ? `<button data-del="${o.id}" aria-label="Supprimer">🗑</button>` : '<span></span>') + '</div>').join('')
     : '<p class="mu">Aucune série pour l’instant.</p>';
 }

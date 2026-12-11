@@ -13,15 +13,20 @@ synchronisation avec un Google Sheet.
     30/70/80/90 %, échauffement, disques par côté ;
   - **Sans poids** : reps seules → max de reps, et 70/80/90/30 % du max (arrondis) ;
   - **Durée** : secondes → durée max, et 70/80/90/30 % (affichage m:ss au-delà de 60 s).
-- **Exercices** : 3 boutons de catégorie, recherche, un bloc repliable par groupe (tous fermés à
-  l'ouverture de l'onglet ; une recherche ouvre les groupes qui ont un résultat). Le bandeau affiche
-  le total des 1RM (exercices avec charge uniquement) ou le nombre d'exercices suivis. Fiche :
-  saisie avec date, historique modifiable (appui sur une ligne), détection des records.
-- **Séance** : 3 séries à 70 % : 3 × 8 à 70 % du 1RM avec charge, 3 × 70 % du max de reps sans
-  poids, 3 × 70 % de la durée max. Minuteur de repos de 90 s.
-- **Planning** : exercices par jour de la semaine, lancement en un geste.
-- **Progrès** : courbe du meilleur par mois (12 mois) dans l'unité de l'exercice (kg, reps, s),
-  ou TOTAL des 1RM des exercices avec charge.
+- **Même interface sur les 4 onglets** : 3 boutons de catégorie (choix commun aux onglets),
+  recherche, et un bloc repliable par groupe (nombre d'exercices suivis, ▸/▾). Tous les groupes
+  sont fermés au chargement de la page ; chaque onglet garde ensuite ses groupes ouverts pendant
+  la session. Une recherche ouvre les groupes qui ont un résultat.
+- **Exercices** : bandeau (total des 1RM avec charge, ou « X exercices suivis sur Y »), meilleure
+  valeur sur chaque ligne ; appui → fiche (saisie avec date, historique modifiable, records).
+- **Séance** : cartes de la séance en cours (3 séries à 70 % : 3 × 8 à 70 % du 1RM avec charge,
+  3 × 70 % du max de reps sans poids, 3 × 70 % de la durée max ; repos de 90 s). Appui sur un
+  exercice de la liste : l'ajoute à la séance ou l'en retire (✓).
+- **Planning** : boutons Lun…Dim (jour courant par défaut), exercices du jour (✕, ▶ Lancer). Appui
+  sur un exercice de la liste : l'ajoute à ce jour ou l'en retire (✓).
+- **Progrès** : courbe, statistiques et tableau mois par mois de l'exercice choisi, dans son unité
+  (kg, reps, s), ou TOTAL des 1RM des exercices avec charge. Appui sur une ligne : la sélectionne.
+- Profil d'un autre : lecture seule (Séance et Planning sans action d'ajout).
 - **Synchro Google Sheets** via un Google Apps Script : l'onglet SERIES est la source de vérité,
   affichage instantané depuis le stockage local, file d'attente hors ligne.
 - Écran de verrouillage par mot de passe, thème clair / sombre.
@@ -38,6 +43,7 @@ js/state.js             État sauvegardé (localStorage) et utilitaires
 js/formulas.js          Calculs : 1RM, records, séries mensuelles, disques
 js/chart.js             Courbe SVG
 js/ui.js                Notifications et minuteur de repos
+js/browser.js           Navigateur d'exercices commun aux 4 onglets (catégories, recherche, groupes)
 js/views/exercices.js   Onglet Exercices et fiche d'un exercice
 js/views/seance.js      Onglets Séance et Planning
 js/views/progres.js     Onglet Progrès
@@ -102,6 +108,10 @@ L'onglet **SERIES** du Google Sheet est la **source de vérité** : une ligne pa
   cassent pas. S'il ne reste aucune série, B/C sont vidés.
 - **Droits** : seul le propriétaire du profil (session en cours) peut ajouter, modifier ou supprimer
   ses séries ; les profils des autres restent en lecture seule.
+- **Série refusée par le Sheet** (exercice absent de l'onglet EXERCICES, onglet manquant,
+  valeurs invalides…) : l'erreur exacte s'affiche, la série reste dans l'appli marquée
+  « ⚠ non synchronisée » dans l'historique. Après correction (par exemple l'exercice ajouté dans
+  EXERCICES), un appui sur ⇅ la renvoie ; la modifier la renvoie aussi.
 - **Lignes ajoutées à la main** dans SERIES : elles reçoivent un ID à la synchro suivante.
 - **Migration** : les séries locales d'avant cette version reçoivent un id. Au premier sync, une
   série locale identique à une ligne du Sheet (profil, date, exercice, poids, reps) est rapprochée ;
@@ -116,6 +126,9 @@ Le catalogue est l'onglet **EXERCICES** du Sheet : `Exercice | Groupe | Catégor
 2. Dans l'appli, appuyer sur **⇅ Sheet** (ou attendre la prochaine synchro) : l'exercice apparaît
    dans sa catégorie et son groupe, dans l'ordre du Sheet.
 
+- Une série sur un exercice absent de l'onglet EXERCICES est refusée par le Sheet, avec un message
+  explicite. Les noms sont comparés sans accents, casse, espaces multiples ni partie entre
+  parenthèses.
 - Les lignes vides sont ignorées. Chaque nom doit être unique : un même mouvement dans deux
   catégories prend deux noms (« Traction » en Sans poids, « Traction lestée » en Charge).
 - Ne pas renommer un exercice qui a déjà des séries : elles restent dans SERIES sous l'ancien nom.

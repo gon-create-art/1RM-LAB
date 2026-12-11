@@ -10,6 +10,9 @@
 //                puis les opérations encore en attente sont réappliquées par-dessus. Le catalogue
 //                (onglet EXERCICES) arrive dans la même réponse : S.cat, puis rebuildCatalog().
 // Opérations : { op: 'add', u, s: { id, d, e, w, r } } | { op: 'update', u, id, d, w, r } | { op: 'delete', u, id }
+// Une op refusée par le Sheet (exercice absent du catalogue, valeurs…) n'est pas perdue : elle passe
+// dans S.rej avec l'erreur reçue, la série reste affichée « non synchronisée » (voir nsErr), et elle
+// est renvoyée au prochain appui sur ⇅ ou quand la série est modifiée.
 
 const CFG = Object.assign({}, window.CONFIG, window.CONFIG_LOCAL);  // config.js + config.local.js
 const API = CFG.API || '';
@@ -62,15 +65,38 @@ function applyOp(o) {
   srt(l);
 }
 
+// Id de la série visée par une opération
+const opId = o => o.op === 'add' ? o.s.id : o.id;
+
+// Erreur du Sheet si la série a été refusée (« non synchronisée »), sinon ''
+const nsErr = (u, id) => { const x = S.rej.find(o => o.u === u && opId(o) === id); return x ? x.err : ''; };
+
 // Action de l'utilisateur : données locales d'abord, puis envoi en arrière-plan
 function act(o) {
   const x = o.op === 'add' ? null : (S.l[o.u] || []).find(s => s.id === o.id);
+  const ra = o.op === 'add' ? null : S.rej.find(r => r.op === 'add' && r.s.id === o.id);
   applyOp(o);
-  // Une série migrée (m) n'est pas encore dans le Sheet sous cet id : elle sera envoyée au 1er sync.
-  if (!(x && x.m)) S.q.push(o);
+  if (o.op !== 'add') S.rej = S.rej.filter(r => !(r.u === o.u && opId(r) === o.id));
+  if (ra && o.op === 'update') {
+    // Série refusée puis corrigée : on renvoie l'ajout avec les nouvelles valeurs
+    S.q.push({ op: 'add', u: ra.u, s: Object.assign({}, ra.s, { d: o.d, w: o.w, r: o.r }) });
+  } else if (!ra && !(x && x.m)) {
+    // (série refusée supprimée : elle n'a jamais été dans le Sheet, rien à envoyer ;
+    //  série migrée m : pas encore dans le Sheet sous cet id, elle sera envoyée au 1er sync)
+    S.q.push(o);
+  }
   save();
   ind();
   flush();
+}
+
+// Bouton ⇅ : les opérations refusées du profil connecté sont retentées (en tête de file)
+function retryRejected() {
+  const m = S.rej.filter(o => o.u === ME);
+  if (!m.length) return;
+  S.rej = S.rej.filter(o => o.u !== ME);
+  S.q = m.map(o => { const c = Object.assign({}, o); delete c.err; return c; }).concat(S.q);
+  save();
 }
 
 // Envoie la file du profil connecté (paquets de 200). Ne lève jamais d'erreur.
@@ -89,13 +115,23 @@ async function flush_() {
       try { x = await post({ action: 'batch', t: S.tk, ops }); } catch (e) { return; }  // hors ligne : on garde la file
       if (isExp(x)) { expire(); return; }
       if (!Array.isArray(x.results)) { tip(x.error || 'Synchronisation impossible.'); return; }
-      // Une op refusée (droits, valeurs, série introuvable) ne passera jamais : on la retire aussi,
-      // et une resynchro remet les données locales d'aplomb.
-      const done = new Set(ops.slice(0, x.results.length)), err = x.results.find(r => !r.ok);
+      // Op refusée : retirée de la file. Un ajout ou une modification passe dans S.rej avec l'erreur
+      // exacte (la série reste affichée, « non synchronisée ») ; une suppression refusée est abandonnée
+      // et la resynchro fait réapparaître la série.
+      const done = new Set(ops.slice(0, x.results.length));
+      let err = '';
+      x.results.forEach((r, i) => {
+        if (r.ok) return;
+        const o = ops[i], e = r.error || 'Modification refusée par le Sheet.';
+        err = err || e;
+        if (o.op === 'delete') return;
+        S.rej = S.rej.filter(z => !(z.u === o.u && opId(z) === opId(o) && z.op === o.op));
+        S.rej.push(Object.assign({}, o, { err: e }));
+      });
       S.q = S.q.filter(o => !done.has(o));
       ACK += done.size;
       save();
-      if (err) { tip(err.error || 'Une modification a été refusée par le Sheet.'); NS = true; }
+      if (err) { tip(err); NS = true; if ($('#hi')) hist(); }
       if (!done.size) return;
     }
   } finally { ind(-1); }
@@ -103,11 +139,11 @@ async function flush_() {
 
 // Remplace S.l par les séries du serveur, puis réapplique les opérations en attente
 function merge(list) {
-  const cn = {}, nk = s => norm(String(s)).trim(), key = o => o.d + '|' + o.e + '|' + o.w + '|' + o.r;
-  A.forEach(a => cn[nk(a.n)] = a.n);
+  const key = o => o.d + '|' + o.e + '|' + o.w + '|' + o.r;
   const nl = {};
   U.forEach(u => nl[u] = []);
-  list.forEach(s => { if (nl[s.u]) nl[s.u].push({ id: s.id, d: s.d, e: cn[nk(s.e)] || s.e, w: +s.w, r: +s.r }); });
+  // Nom du Sheet → nom du catalogue (« Planche (secondes) » → « Planche »)
+  list.forEach(s => { if (nl[s.u]) nl[s.u].push({ id: s.id, d: s.d, e: (ANA[alias(s.e)] || {}).n || s.e, w: +s.w, r: +s.r }); });
 
   // Migration : une série locale d'avant la synchro par ID qui existe déjà dans le Sheet (même
   // profil, date, exercice, poids, reps) prend l'id du serveur ; sinon elle est envoyée (add).
@@ -124,14 +160,16 @@ function merge(list) {
   }
 
   S.l = nl;
-  S.q.forEach(applyOp);
+  S.rej.concat(S.q).forEach(applyOp);  // refusées (plus anciennes) puis en attente
+  // Une modification refusée d'une série qui n'existe plus n'a plus d'objet
+  S.rej = S.rej.filter(o => o.op === 'add' || (S.l[o.u] || []).some(x => x.id === o.id));
   U.forEach(u => srt(S.l[u]));
 }
 
 // Synchronisation complète (manual = bouton ⇅ : un message dit toujours ce qui s'est passé)
 let SY = null, MAN = false;
 function sync(manual) {
-  if (manual) MAN = true;
+  if (manual) { MAN = true; retryRejected(); }
   return SY || (SY = sync_().finally(() => { SY = null; if (NS) sync(); }));
 }
 async function sync_() {
@@ -170,9 +208,9 @@ async function sync_() {
   }
 }
 
-// Re-render sans gêner une saisie en cours dans la recherche
+// Re-render sans gêner une saisie en cours dans la recherche (seule la liste est mise à jour)
 function refresh() {
-  if (S.v === 'h' && document.activeElement && document.activeElement.id === 'q') lst();
+  if (document.activeElement && document.activeElement.id === 'q') lst();
   else R();
   if ($('#hi')) hist();
 }

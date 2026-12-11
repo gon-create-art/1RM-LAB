@@ -6,8 +6,8 @@
 // 1RM estimé : moyenne des formules d'Epley et de Brzycki
 const est = (w, r) => r <= 1 ? w : (w * (1 + r / 30) + w * 36 / (37 - r)) / 2;
 
-// Catégorie d'un exercice (inconnu du catalogue : « charge »)
-const kind = n => (AN[n] || {}).c || 'charge';
+// Catégorie d'un exercice (nom exact, sinon alias ; inconnu du catalogue : « charge »)
+const kind = n => (AN[n] || ANA[alias(n)] || {}).c || 'charge';
 
 // Valeur de référence d'une série : 1RM estimé (charge), sinon reps ou secondes
 const val = (o, c) => c === 'charge' ? est(o.w, o.r) : o.r;

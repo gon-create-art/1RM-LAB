@@ -32,6 +32,8 @@
  * - L'onglet EXERCICES est le catalogue de l'appli : A Exercice | B Groupe | C Catégorie.
  *   Catégories : « Charge » (poids + reps 1 à 12), « Sans poids » (reps), « Durée » (secondes).
  *   Pour ajouter un exercice : une nouvelle ligne, visible dans l'appli à la synchro suivante.
+ *   Les noms sont comparés sans accents, casse, espaces multiples ni partie entre parenthèses.
+ *   Une écriture sur un exercice absent du catalogue est refusée avec un message explicite.
  * - L'onglet SERIES est la source de vérité : une ligne par série.
  *     A Date | B Participant | C Exercice | D Poids (kg) | E Reps | F 1RM estimé (kg) | G ID | H Modifié le
  *   Sans poids / Durée : D = 0, E = reps ou secondes, F vide.
@@ -179,24 +181,36 @@ function cat_(c) {
   return s.indexOf('dur') === 0 ? 'duree' : s.indexOf('sans') === 0 ? 'reps' : 'charge';
 }
 
-// Nom d'exercice comparé sans accents ni casse, et sans la partie entre parenthèses
-const alias_ = s => norm(String(s).replace(/\([^)]*\)/g, ' ')).replace(/\s+/g, ' ');
+// Nom d'exercice comparé sans accents, casse, espaces multiples ni partie entre parenthèses :
+// « Planche (secondes) » = « planche » = « Planche ».
+const alias_ = s => norm(String(s).replace(/\([^)]*\)/g, ' ')).replace(/\s+/g, ' ').trim();
 
-// Catalogue : { liste: [{ n, g, c }] (ordre du Sheet), cats: { nomNormalisé: 'charge'|'reps'|'duree' } }
-// Sans onglet EXERCICES, tout exercice est traité comme « Charge ».
+const ERR_ONGLET = 'Onglet EXERCICES manquant : lance creerOngletExercices dans Apps Script.';
+const ERR_ABSENT = 'Exercice absent de l’onglet EXERCICES : ajoute-le dans le Sheet.';
+
+// Catalogue : { existe, liste: [{ n, g, c }] (ordre du Sheet), cats: { alias: 'charge'|'reps'|'duree' } }
 function catalogue_() {
   const sh = SpreadsheetApp.getActive().getSheetByName('EXERCICES'), liste = [], cats = {};
-  if (!sh) return { liste, cats };
+  if (!sh) return { existe: false, liste, cats };
   sh.getDataRange().getValues().slice(1).forEach(r => {
     const n = String(r[0] || '').trim();
     if (!n) return;
     const c = String(r[2] || '').trim() || 'Charge';
     liste.push({ n, g: String(r[1] || '').trim(), c });
-    if (!(norm(n) in cats)) cats[norm(n)] = cat_(c);
+    if (!(alias_(n) in cats)) cats[alias_(n)] = cat_(c);
   });
-  return { liste, cats };
+  return { existe: true, liste, cats };
 }
-const catDe_ = (cats, e) => cats[norm(e)] || 'charge';
+
+// Catégorie d'un exercice (comparaison par alias_), ou null s'il est absent du catalogue
+const catDe_ = (cats, e) => cats[alias_(e)] || null;
+
+// Pour une écriture : { c } ou { error } (onglet manquant, exercice absent)
+function categorie_(cat, e) {
+  if (!cat.existe) return { error: ERR_ONGLET };
+  const c = catDe_(cat.cats, e);
+  return c ? { c } : { error: ERR_ABSENT };
+}
 
 // À exécuter une fois à la main : crée l'onglet EXERCICES avec le catalogue de départ.
 function creerOngletExercices() {
@@ -267,11 +281,13 @@ function donnerIds_(sh, v) {
   return n;
 }
 
-// Ligne de SERIES → { id, d, u, e, w, r } ou null si incomplète / incohérente avec la catégorie
+// Ligne de SERIES → { id, d, u, e, w, r } ou null si incomplète / incohérente avec la catégorie.
+// En lecture, un exercice absent du catalogue n'est pas écarté : sa catégorie est déduite du poids.
 function versSerie_(row, cats) {
   const id = String(row[6] || ''), d = ymd_(row[0]), u = profil_(row[1]), e = String(row[2] || '').trim();
   const w = num_(row[3]) || 0, r = parseInt(row[4], 10);
-  if (!id || !d || USERS.indexOf(u) < 0 || !e || !valeursOk_(catDe_(cats, e), w, r)) return null;
+  const c = catDe_(cats, e) || (w > 0 ? 'charge' : 'reps');
+  if (!id || !d || USERS.indexOf(u) < 0 || !e || !valeursOk_(c, w, r)) return null;
   return { id, d, u, e, w, r };
 }
 
@@ -318,7 +334,7 @@ function batch_(me, ops) {
       if (L.row[6]) parId[L.row[6]] = L;
     }
     const touche = e => { touches[norm(e)] = String(e).trim(); };
-    const cats = catalogue_().cats;
+    const cat = catalogue_();
     const refus = 'Modification refusée : ta session ne donne accès qu’au profil ' + me + '.';
 
     const results = ops.map(op => {
@@ -332,8 +348,11 @@ function batch_(me, ops) {
       if (op.op === 'add') {
         if (L) return { id, ok: true };                 // déjà présent : ignoré (idempotence)
         const e = String(s.e || '').trim(), w = Number(s.w), r = Number(s.r);
-        const c = catDe_(cats, e);
-        if (!dateOk_(s.d) || !e || e.length > 100 || !valeursOk_(c, w, r)) return ko('Valeurs invalides.');
+        if (!e || e.length > 100) return ko('Valeurs invalides.');
+        const k = categorie_(cat, e);
+        if (k.error) return ko(k.error);
+        const c = k.c;
+        if (!dateOk_(s.d) || !valeursOk_(c, w, r)) return ko('Valeurs invalides.');
         const N = { row: [versDate_(s.d), me, e, w, r, c === 'charge' ? est_(w, r) : '', id, now], n: 0 };
         lignes.push(N);
         parId[id] = N;
@@ -346,7 +365,9 @@ function batch_(me, ops) {
         if (profil_(L.row[1]) !== me) return ko(refus);
         if (op.op === 'delete') { L.del = true; delete parId[id]; touche(L.row[2]); return { id, ok: true }; }
         const w = Number(op.w), r = Number(op.r);
-        const c = catDe_(cats, L.row[2]);
+        const k = categorie_(cat, L.row[2]);
+        if (k.error) return ko(k.error);
+        const c = k.c;
         if (!dateOk_(op.d) || !valeursOk_(c, w, r)) return ko('Valeurs invalides.');
         L.row[0] = versDate_(op.d); L.row[3] = w; L.row[4] = r; L.row[5] = c === 'charge' ? est_(w, r) : ''; L.row[7] = now;
         L.mod = true;
